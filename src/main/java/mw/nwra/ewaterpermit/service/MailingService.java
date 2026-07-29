@@ -37,6 +37,12 @@ public class MailingService {
 	@Value("${server.servlet.context-path:/api/nwra-apis/ewaterpermit-ws}")
 	private String contextPath;
 
+	@Value("${app.public-frontend-url:}")
+	private String publicFrontendUrl;
+
+	@Value("${app.public-backend-url:}")
+	private String publicBackendUrl;
+
 	private Mailer mailer;
 	private Boolean messageSent = false;
 
@@ -89,14 +95,13 @@ public class MailingService {
 		this.init(templateName);
 		String htmlTemplate = this.template.getValue();
 
-		// Get backend URL from database configuration
-		String backendBaseUrl = this.config.getBackendUrl();
+		String backendBaseUrl = firstUsableUrl(this.publicBackendUrl, this.config.getBackendUrl());
 
 		// If backend URL is not configured in database, try to derive it dynamically
 		if (backendBaseUrl == null || backendBaseUrl.trim().isEmpty()) {
 			// Fallback: derive from frontend URL or use request headers
-			if (registrationHost != null && !registrationHost.trim().isEmpty()) {
-				if (registrationHost.contains("localhost")) {
+			if (hasText(registrationHost)) {
+				if (isLocalUrl(registrationHost)) {
 					// Local development
 					backendBaseUrl = "http://localhost:" + serverPort + contextPath;
 				} else {
@@ -119,18 +124,16 @@ public class MailingService {
 
 		// Handle different template types - password reset needs frontend URL
 		if (templateName != null && templateName.toUpperCase().contains("PASSWORD_RESET")) {
-			// Get frontend URL from database config first, then fallback to registrationHost
-			String frontendUrl = this.config.getFrontendUrl();
-			if (frontendUrl == null || frontendUrl.trim().isEmpty()) {
-				if (registrationHost != null && !registrationHost.trim().isEmpty()) {
-					frontendUrl = registrationHost;
-				} else {
-					// Last resort fallback - try to derive from backend URL
-					frontendUrl = backendBaseUrl.replace("/api/nwra-apis/ewaterpermit-ws", "");
-				}
+			String frontendUrl = firstUsableUrl(this.publicFrontendUrl, this.config.getFrontendUrl());
+			if (isLocalUrl(frontendUrl) && hasText(registrationHost) && !isLocalUrl(registrationHost)) {
+				frontendUrl = registrationHost;
+			}
+			if (!hasText(frontendUrl)) {
+				frontendUrl = hasText(registrationHost) ? registrationHost : removeContextPath(backendBaseUrl);
 			}
 
 			System.out.println("=== PASSWORD RESET URL CONFIGURATION ===");
+			System.out.println("Public Frontend URL: " + this.publicFrontendUrl);
 			System.out.println("Database Frontend URL: " + this.config.getFrontendUrl());
 			System.out.println("Registration Host: " + registrationHost);
 			System.out.println("Final Frontend URL: " + frontendUrl);
@@ -252,6 +255,43 @@ public class MailingService {
 			}
 		}
 		return this.messageSent;
+	}
+
+	private String firstUsableUrl(String primary, String fallback) {
+		if (hasText(primary)) {
+			return trimTrailingSlash(primary);
+		}
+		if (hasText(fallback)) {
+			return trimTrailingSlash(fallback);
+		}
+		return null;
+	}
+
+	private boolean hasText(String value) {
+		return value != null && !value.trim().isEmpty();
+	}
+
+	private boolean isLocalUrl(String url) {
+		if (!hasText(url)) {
+			return false;
+		}
+		String normalized = url.toLowerCase();
+		return normalized.contains("localhost") || normalized.contains("127.0.0.1");
+	}
+
+	private String trimTrailingSlash(String url) {
+		String trimmed = url.trim();
+		while (trimmed.endsWith("/")) {
+			trimmed = trimmed.substring(0, trimmed.length() - 1);
+		}
+		return trimmed;
+	}
+
+	private String removeContextPath(String url) {
+		if (!hasText(url)) {
+			return url;
+		}
+		return trimTrailingSlash(url).replace(contextPath, "");
 	}
 
 	public boolean sendEmailWithAttachment(String toEmail, String subject, String body, byte[] attachment, String attachmentName) {

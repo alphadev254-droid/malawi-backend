@@ -56,6 +56,10 @@ server:
     context-path: /api/nwra-apis/ewaterpermit-ws
   address: 0.0.0.0
   port: 8080
+
+app:
+  public-frontend-url: ${PUBLIC_FRONTEND_URL:}
+  public-backend-url: ${PUBLIC_BACKEND_URL:}
     
 springdoc:
   override-with-generic-response: false
