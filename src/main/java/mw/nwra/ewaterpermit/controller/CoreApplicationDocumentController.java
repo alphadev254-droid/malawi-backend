@@ -2,6 +2,7 @@ package mw.nwra.ewaterpermit.controller;
 
 import java.sql.Timestamp;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -253,14 +254,101 @@ public class CoreApplicationDocumentController {
 		// If applicant, only allow viewing their own application
 		if ("applicant".equals(userRole)) {
 			// Need to check owner - but this will trigger lazy load, so let's use a query
-			String ownerId = application.getSysUserAccount() != null ? application.getSysUserAccount().getId() : null;
+			Object userAccount = readProperty(application, "sysUserAccount");
+			String ownerId = userAccount != null ? (String) readProperty(userAccount, "id") : null;
 			if (ownerId == null || !ownerId.equals(loggedInUser.getId())) {
 				throw new ForbiddenException("You can only view your own applications");
 			}
 		}
 
-		// Return the application entity - contains all form data fields
-		return ResponseEntity.ok(application);
+		return ResponseEntity.ok(toFullApplicationResponse(application));
+	}
+
+	private Map<String, Object> toFullApplicationResponse(CoreLicenseApplication application) {
+		Map<String, Object> response = new LinkedHashMap<>();
+
+		add(response, "id", readProperty(application, "id"));
+		add(response, "dateCreated", readProperty(application, "dateCreated"));
+		add(response, "dateUpdated", readProperty(application, "dateUpdated"));
+		add(response, "dateSubmitted", readProperty(application, "dateSubmitted"));
+		add(response, "clientInfo", readProperty(application, "clientInfo"));
+		add(response, "locationInfo", readProperty(application, "locationInfo"));
+		add(response, "applicationMetadata", readProperty(application, "applicationMetadata"));
+		add(response, "formSpecificData", readProperty(application, "formSpecificData"));
+		add(response, "applicationType", readProperty(application, "applicationType"));
+		add(response, "applicationPriority", readProperty(application, "applicationPriority"));
+		add(response, "emergencyJustificationFile", normalizeUploadPath((String) readProperty(application, "emergencyJustificationFile")));
+		add(response, "emergencyReason", readProperty(application, "emergencyReason"));
+		add(response, "emergencySubmittedDate", readProperty(application, "emergencySubmittedDate"));
+		add(response, "licenseFee", readProperty(application, "licenseFee"));
+		add(response, "licenseFeeSetByUserId", readProperty(application, "licenseFeeSetByUserId"));
+		add(response, "licenseFeeSetDate", readProperty(application, "licenseFeeSetDate"));
+		add(response, "boardMinutes", readProperty(application, "boardMinutes"));
+		add(response, "boardApprovalDate", readProperty(application, "boardApprovalDate"));
+		add(response, "boardMinutesDocument", normalizeUploadPath((String) readProperty(application, "boardMinutesDocument")));
+
+		response.put("coreLicenseType", simpleMap(readProperty(application, "coreLicenseType"),
+				"id", "name", "description", "applicationFees", "licenseFees", "defaultValidityLength", "status"));
+		response.put("coreApplicationStatus", simpleMap(readProperty(application, "coreApplicationStatus"),
+				"id", "name", "description"));
+		response.put("coreApplicationStep", simpleMap(readProperty(application, "coreApplicationStep"),
+				"id", "name", "description", "sequenceNumber"));
+		response.put("coreWaterSource", simpleMap(readProperty(application, "coreWaterSource"),
+				"id", "name", "description"));
+
+		Object user = readProperty(application, "sysUserAccount");
+		Map<String, Object> userMap = simpleMap(user,
+				"id", "emailAddress", "firstName", "lastName", "middleName", "phoneNumber",
+				"postalAddress", "username", "nationalId", "passportNumber", "designation",
+				"companyRegistrationNumber", "companyRegisteredName", "companyTradingName", "profilePhoto");
+		if (userMap != null) {
+			userMap.put("sysUserGroup", simpleMap(readProperty(user, "sysUserGroup"), "id", "name", "description"));
+			userMap.put("sysAccountStatus", simpleMap(readProperty(user, "sysAccountStatus"), "id", "name", "description"));
+			userMap.put("sysSalutation", simpleMap(readProperty(user, "sysSalutation"), "id", "name"));
+			userMap.put("coreDistrict", simpleMap(readProperty(user, "coreDistrict"), "id", "name", "region"));
+		}
+		response.put("sysUserAccount", userMap);
+
+		return response;
+	}
+
+	private Map<String, Object> simpleMap(Object source, String... properties) {
+		if (source == null) {
+			return null;
+		}
+		Map<String, Object> map = new LinkedHashMap<>();
+		for (String property : properties) {
+			Object value = readProperty(source, property);
+			if (value instanceof String && property.toLowerCase().contains("url")) {
+				value = normalizeUploadPath((String) value);
+			}
+			add(map, property, value);
+		}
+		return map;
+	}
+
+	private void add(Map<String, Object> map, String key, Object value) {
+		map.put(key, value);
+	}
+
+	private Object readProperty(Object source, String property) {
+		if (source == null || property == null || property.isBlank()) {
+			return null;
+		}
+		String suffix = property.substring(0, 1).toUpperCase() + property.substring(1);
+		try {
+			return source.getClass().getMethod("get" + suffix).invoke(source);
+		} catch (Exception ignored) {
+			try {
+				return source.getClass().getMethod("is" + suffix).invoke(source);
+			} catch (Exception ignoredAgain) {
+				return null;
+			}
+		}
+	}
+
+	private String normalizeUploadPath(String path) {
+		return path != null ? path.replace("\\", "/") : null;
 	}
 
 	private ApplicationDocumentSummaryDTO convertPaymentsToSummaryDTO(List<CoreApplicationPayment> payments) {
