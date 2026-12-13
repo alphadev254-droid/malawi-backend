@@ -1,0 +1,13 @@
+.git
+.github
+target
+uploads
+.kiro_tmp
+.env
+.env.*
+*.log
+*.backup
+*.csv
+*.xlsx
+err*.txt
+out*.txt
